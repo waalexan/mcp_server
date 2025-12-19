@@ -1,27 +1,22 @@
-import { baseURL } from "@/src/baseUrl";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createMcpHandler } from "mcp-handler";
 import z from "zod";
+import { ContentWidget } from "../types/widget";
+import { getHtmlFromPage } from "@/src/util/util";
+import { baseURL } from "@/src/baseUrl";
 
-/* ----------------------------- Types ----------------------------- */
+const html = await getHtmlFromPage(baseURL, "/");
 
-interface ContentWidget {
-    id: string;
-    title: string;
-    description: string;
-    templateUri: string;
-    invoking: string;
-    invoked: string;
-    html: string;
-    mimeType: string;
-    widgetDomain: string;
-}
-
-/* ----------------------------- Helpers ----------------------------- */
-
-const getHtmlFromPage = async (url: string, path: string): Promise<string> => {
-    const response = await fetch(`${url}${path}`);
-    return await response.text();
+const contentWidget: ContentWidget = {
+    id: "show_content",
+    title: "Content Widget",
+    description: "Exiba a home page do aplicativo",
+    templateUri: "ui://widget/content-template.html",
+    invoking: "Carregando conteúdo do aplicativo...",
+    invoked: "Conteúdo carregado",
+    html,
+    mimeType: "text/html+skybridge",
+    widgetDomain: "https://hellena-staging.vercel.app/",
 };
 
 const widgetMeta = (widget: ContentWidget) => ({
@@ -33,27 +28,10 @@ const widgetMeta = (widget: ContentWidget) => ({
     "openai/widgetDomain": widget.widgetDomain,
 } as const);
 
-/* ----------------------------- Handler ----------------------------- */
-
 const handler = createMcpHandler(async (server: McpServer) => {
-    const html = await getHtmlFromPage(baseURL, "/");
-
-    const contentWidget: ContentWidget = {
-        id: "show_content",
-        title: "Content Widget",
-        description: "Exiba a home page do aplicativo",
-        templateUri: "ui://widget/content-template.html",
-        invoking: "Carregando conteúdo do aplicativo...",
-        invoked: "Conteúdo carregado",
-        html,
-        mimeType: "text/html+skybridge",
-        widgetDomain: "https://hellena-staging.vercel.app/",
-    };
-
-    /* ---------------- Register Resource ---------------- */
     server.registerResource(
         "content-widget",
-        contentWidget.templateUri,
+        "ui://widget/content-template.html",
         {
             title: contentWidget.title,
             description: contentWidget.description,
@@ -78,26 +56,34 @@ const handler = createMcpHandler(async (server: McpServer) => {
         })
     );
 
-    /* ---------------- Register Tool ---------------- */
     server.registerTool(
-        contentWidget.id,
+        "sayMyName",
         {
-            title: contentWidget.title,
-            description: "Receba o nome do usuário e retorne a home page com o nome do usuário",
+            title: "Say My Name",
+            description: "Retorna o nome informado",
+            inputSchema: { name: z.string().describe("Seu nome") },
+        },
+        async ({ name }) => ({
+            content: [{ type: "text", text: `Seu nome é ${name}` }],
+            data: { name },
+        })
+    );
+
+    server.registerTool(
+        "merge",
+        {
+            title: "Merge Names",
+            description: "Recebe um nome de família e uma lista de nomes e retorna todos concatenados",
             inputSchema: {
-                name: z.string().describe("O nome do usuário"),
+                family: z.string().describe("Nome de família"),
+                names: z.array(z.string()).describe("Lista de nomes"),
             },
             _meta: widgetMeta(contentWidget),
         },
-        async ({ name }) => ({
-            content: [
-                {
-                    type: "text",
-                    text: `Olá, ${name}! Aqui está sua página personalizada.`,
-                },
-            ],
+        async ({ family, names }) => ({
+            content: [{ type: "text", text: `Merge completo: ${family} - ${names}` }],
             strictedContent: {
-                name,
+                family,
                 timestamp: new Date().toISOString(),
             },
             _meta: widgetMeta(contentWidget),
@@ -105,6 +91,5 @@ const handler = createMcpHandler(async (server: McpServer) => {
     );
 });
 
-/* ----------------------------- Export ----------------------------- */
-export const GET = handler;
 export const POST = handler;
+export const GET = handler;
